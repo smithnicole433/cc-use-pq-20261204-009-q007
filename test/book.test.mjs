@@ -88,7 +88,7 @@ test('state verification detects impossible promoted prefixes and malformed rece
   ]);
 });
 
-test('two CLI processes cannot allocate the same instrument position to different packets', async (t) => {
+test('two CLI processes keep one position ledger when different packets race for it', async (t) => {
   const base = mkdtempSync(join(tmpdir(), 'watershed-race-'));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const path = join(base, 'ledger.sqlite');
@@ -110,13 +110,18 @@ test('two CLI processes cannot allocate the same instrument position to differen
     }
   }
   const results = await Promise.all([receive('first', 6120), receive('second', 6121)]);
-  assert.equal(results.filter((row) => row.result).length, 1);
-  assert.equal(results.find((row) => row.code)?.code, 'position_conflict');
+  const accepted = results.filter((row) => row.result);
+  assert.equal(accepted.length, 2);
+  // 两笔都入账：先到的占据序号，后到的不同材料正式受理为同一争议，没有第二条序号记录。
+  assert.deepEqual(accepted.flatMap((row) => row.result.disputes ?? []), [meter.installation + ':1']);
   const latest = new Book(path);
   try {
     const sheet = latest.query('auditor', at(15), { view: 'readings', args: { installation: meter.installation } });
     assert.equal(sheet.items.length, 1);
-    assert.equal(sheet.items[0].batch, results.find((row) => row.result).result.batch);
+    const dispute = latest.query('auditor', at(15), { view: 'disputes', args: { site: 'pool' } }).items[0];
+    assert.equal(dispute.key, meter.installation + ':1');
+    assert.equal(dispute.candidates.length, 2);
+    assert.equal(sheet.items[0].batch, dispute.first.batch);
     assert.equal(latest.audit('auditor').status, 'verified');
   } finally {
     latest.close();

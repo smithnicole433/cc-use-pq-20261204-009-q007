@@ -64,8 +64,15 @@ test('retries preserve original request and positional receipts while conflictin
   assert.deepEqual(duplicate.saved, []);
   assert.equal(f.read('batch-proof', { batch: 're-signed' }, 15).outcomes[0].firstReceipt, 'first');
   assert.throws(() => f.receive('duplicate-input', cabinet, 15, [first, first]), { code: 'duplicate' });
-  assert.throws(() => f.receive('conflict', cabinet, 15, [signedReading(meter, cabinet, 1, 12, 6002)]),
-    { code: 'position_conflict' });
+  const conflict = f.receive('conflict', cabinet, 15, [signedReading(meter, cabinet, 1, 12, 6002)]);
+  assert.deepEqual(conflict.disputes, [meter.installation + ':1']);
+  assert.equal(conflict.duplicates, 0);
+  assert.equal(conflict.saved.length, 0);
+  const dispute = f.read('disputes', { site: 'pool' }, 15).items[0];
+  assert.equal(dispute.status, 'open');
+  assert.equal(dispute.first.batch, 'first');
+  assert.equal(dispute.second.batch, 'conflict');
+  assert.equal(f.read('readings', { installation: meter.installation }, 15).items[0].disposition, 'evidence-dispute');
   assert.throws(() => f.receive('beyond-gap', cabinet, 15, [signedReading(meter, cabinet, 28, 14)]), { code: 'observation_gap' });
   assert.equal(f.read('readings', { installation: meter.installation }, 15).items[0].batch, 'first');
   assert.equal(f.db.verify('auditor').status, 'consistent');

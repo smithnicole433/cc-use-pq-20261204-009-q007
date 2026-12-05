@@ -4,6 +4,7 @@ import { activeInstallation } from '../asset/installations.mjs';
 import { usableGateway } from '../asset/keys.mjs';
 import { siteOf, staff } from '../asset/sites.mjs';
 import { assessReading } from '../quality/calibration.mjs';
+import { openDispute } from './disputes.mjs';
 
 const gapLimit = 24;
 
@@ -32,12 +33,13 @@ function checkNew(state, candidate, gateway, sent, now, site) {
   return install;
 }
 
-function promote(state, install) {
+export function promote(state, install) {
   const frames = state.frames[install.id];
   const processed = [];
   while (own(frames, String(install.head + 1))) {
     const row = frames[install.head + 1];
     if (row.phase === 'pending') {
+      if (row.dispute) break;
       if (install.highestObservation !== null && row.observed < install.highestObservation) {
         row.phase = 'quarantined';
         row.quality = 'observation-order';
@@ -70,13 +72,24 @@ export function receiveBatch(state, actor, raw, ctx) {
   const saved = [];
   const installs = new Map();
   let duplicate = 0;
+  const disputes = [];
+  // 先建立本批回证骨架，争议受理时即可登记其携带的候选，保证重复交送也能对账。
+  const batchRecord = { batch: ctx.id, site: site.id, gateway: gateway.id, received: ctx.now,
+    digest: hash(raw.packet), saved, duplicates: 0, disputes: [], disputeRefs: [],
+    packet: raw.packet, advanced: [], disputeDetails: disputes };
+  state.batches[ctx.id] = batchRecord;
   for (const entry of input) {
     const former = state.frames[entry.installation] && position(state, entry.installation, entry.position);
     const digest = hash(entry.raw);
     if (former) {
-      requireValue(former.digest === digest && former.gateway === gateway.id && former.site === site.id,
-        'position_conflict', '观测序号已由不同材料占用');
-      duplicate += 1;
+      if (former.digest === digest) {
+        requireValue(former.gateway === gateway.id && former.site === site.id,
+          'position_conflict', '观测序号已由不同材料占用');
+        duplicate += 1;
+        continue;
+      }
+      // 同一安装、同一序号的不同材料通过原来源核验后，正式受理为证据争议，不阻断同批其他记录。
+      disputes.push(openDispute(state, actor, ctx, site, gateway, sent, ctx.now, former, entry, digest));
       continue;
     }
     const install = checkNew(state, entry, gateway, sent, ctx.now, site);
@@ -84,16 +97,17 @@ export function receiveBatch(state, actor, raw, ctx) {
     state.frames[install.id][entry.position] = {
       site: site.id, position: entry.position, installation: install.id, gateway: gateway.id,
       observed: entry.observed, value: entry.value, digest, batch: ctx.id,
-      phase: 'pending', quality: null, calibration: null, corrected: null, signed: entry.raw,
+      phase: 'pending', quality: null, calibration: null, corrected: null, signed: entry.raw, dispute: null,
     };
     saved.push({ installation: install.id, position: entry.position });
   }
   const advanced = [...installs.values()].sort((a, b) => a.id < b.id ? -1 : 1).map((install) =>
     ({ installation: install.id, consumed: promote(state, install), head: install.head }));
-  const brief = { batch: ctx.id, site: site.id, gateway: gateway.id, received: ctx.now,
-    digest: hash(raw.packet), saved, duplicates: duplicate };
-  state.batches[ctx.id] = { ...brief, packet: raw.packet, advanced };
-  return { ...brief, advanced };
+  const opened = disputes.filter((row) => row.opened).map((row) => row.dispute);
+  Object.assign(batchRecord, { duplicates: duplicate, disputes: opened, advanced });
+  return { batch: ctx.id, site: site.id, gateway: gateway.id, received: ctx.now,
+    digest: hash(raw.packet), saved, duplicates: duplicate, disputes: opened, disputeRefs: batchRecord.disputeRefs,
+    advanced, disputeDetails: disputes };
 }
 
 export function quarantinePending(state, select, reason) {

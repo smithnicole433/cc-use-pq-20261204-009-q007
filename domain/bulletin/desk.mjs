@@ -11,6 +11,10 @@ export function bulletinOf(state, id) {
 
 export function eligibleFrame(state, row) {
   if (!row || row.phase !== 'accepted') return 'unconfirmed';
+  if (row.dispute) {
+    const dispute = own(state.disputes, row.dispute);
+    if (dispute?.status === 'open') return 'evidence-dispute';
+  }
   if (row.quality !== 'eligible') return row.quality;
   if (installationOf(state, row.installation).closure?.mode === 'suspect') return 'instrument-suspect';
   if (keyOf(state, row.gateway).withdrawal) return 'gateway-withdrawn';
@@ -108,8 +112,8 @@ export function publishBulletin(state, actor, raw, ctx) {
 }
 
 export function bulletinStatus(bulletin) {
-  if (bulletin.invalidated) return 'restricted';
   if (bulletin.supersession) return 'superseded';
+  if (bulletin.invalidated) return 'restricted';
   if (bulletin.published) return 'published';
   return bulletin.review?.status ?? 'draft';
 }

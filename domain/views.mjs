@@ -11,6 +11,7 @@ import { checkPacket, verifyFrame } from './bulletin/verify.mjs';
 import { calibrationOf } from './quality/calibration.mjs';
 import { attestBatch } from './transport/attest.mjs';
 import { position } from './transport/receive.mjs';
+import { disputeList } from './transport/disputes.mjs';
 import { viewerQueue } from './transport/reconcile.mjs';
 import { missingPositions } from './transport/retention.mjs';
 
@@ -122,7 +123,7 @@ function receiptView(state, actor, args) {
 
 const views = new Map([
   ['applications', applications], ['gateways', gateways], ['custody', historyOfInstrument], ['installation-proof', installationProof], ['backlog', viewerQueue],
-  ['site', stationView], ['installation', installationView], ['readings', readingView], ['gaps', gapView],
+  ['site', stationView], ['installation', installationView], ['readings', readingView], ['gaps', gapView], ['disputes', disputeList],
   ['batch-proof', attestBatch], ['compare', reportPair], ['batch', batchView], ['bulletin', bulletinView], ['packet', packetView], ['verify', checkPacket],
   ['frame-proof', readingProof], ['impact', incidentImpact], ['receipts', receiptView], ['verify-receipt', receiptCheck],
 ]);
